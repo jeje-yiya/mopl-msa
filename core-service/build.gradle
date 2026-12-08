@@ -21,6 +21,9 @@ repositories {
 
 dependencies {
 
+	// UserService
+	implementation project(':user-service')
+
 	// Web
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 
