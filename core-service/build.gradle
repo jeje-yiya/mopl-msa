@@ -24,6 +24,10 @@ dependencies {
 	// UserService
 	implementation project(':user-service')
 
+	// Flyway
+	implementation 'org.flywaydb:flyway-mysql'
+	implementation 'org.springframework.boot:spring-boot-starter-flyway'
+
 	// Web
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 
