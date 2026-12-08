@@ -1,2 +1,2 @@
 rootProject.name = 'mopl'
-include 'core-service', 'user-service', 'content-service', 'realtime-service'
+include 'user-service', 'content-service', 'realtime-service'
