@@ -1,0 +1,39 @@
+name: Discord PR Notification
+
+on:
+  pull_request_target:
+    branches: [dev]
+    types: [opened, ready_for_review, closed]
+
+# 포크 PR도 알릴 수 있도록 이벤트 정보만 읽고 PR 코드는 실행하지 않습니다.
+permissions: {}
+
+jobs:
+  notify:
+    if: >-
+      (github.event.action == 'opened' && !github.event.pull_request.draft) ||
+      github.event.action == 'ready_for_review' ||
+      (github.event.action == 'closed' && github.event.pull_request.merged)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send Discord notification
+        shell: bash
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          ACTION: ${{ github.event.action }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          TITLE: ${{ github.event.pull_request.title }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          : "${DISCORD_WEBHOOK_URL:?DISCORD_WEBHOOK_URL secret is required}"
+          case "$ACTION" in
+            opened)           status="📢 PR 생성" ;;
+            ready_for_review) status="👀 PR 리뷰 준비 완료" ;;
+            closed)           status="✅ PR 병합 완료" ;;
+          esac
+
+          message=$(printf '%s · #%s %s\n작성자: %s\n%s' "$status" "$NUMBER" "$TITLE" "$AUTHOR" "$URL")
+          jq -n --arg content "$message" '{content: $content, allowed_mentions: {parse: []}}' |
+            curl --silent --show-error --fail --max-time 20 --output /dev/null \
+              --header 'Content-Type: application/json' --data-binary @- "$DISCORD_WEBHOOK_URL"
