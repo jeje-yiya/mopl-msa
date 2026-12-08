@@ -15,6 +15,44 @@ repositories {
 }
 
 dependencies {
+
+    // Actuator
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
+
+    // Web
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+
+    // Validation
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+
+    // JPA
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+
+    // Mail
+    implementation 'org.springframework.boot:spring-boot-starter-mail'
+
+    // OAuth
+    implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
+    implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'
+
+    // Lombok
+    compileOnly 'org.projectlombok:lombok'
+    annotationProcessor 'org.projectlombok:lombok'
+
+    // DB
+    runtimeOnly 'com.mysql:mysql-connector-j'
+    developmentOnly 'com.h2database:h2'
+
+    // Migration
+    runtimeOnly 'org.flywaydb:flyway-mysql'
+    implementation 'org.springframework.boot:spring-boot-starter-flyway'
+
+    // Test
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testRuntimeOnly 'com.h2database:h2'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
 }
