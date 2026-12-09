@@ -1,0 +1,29 @@
+spring:
+  config:
+    import: optional:file:.env[.properties]
+  datasource:
+    url: jdbc:mysql://${MOPL_DB_HOST:127.0.0.1}:${MOPL_DB_PORT:3307}/${MOPL_DB_NAME:mopl}
+    username: ${MOPL_DB_USERNAME:mopl}
+    password: ${MOPL_DB_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: true
+
+# 서버가 연결을 받도록 바인딩할 주소 지정(현재 서비스별 포트는 사용자 서비스 8081, 콘텐츠 서비스 8082, 실시간 서비스 8083로 따로 지정)
+server:
+  address: ${MOPL_SERVER_ADDRESS:127.0.0.1}
+
+logging:
+  level:
+    jejeyiya.mopl: DEBUG
+    org.hibernate.SQL: ${MOPL_LOG_SQL_LEVEL:INFO}
+
+management:
+  health:
+    elasticsearch:
+      enabled: ${MOPL_ELASTICSEARCH_HEALTH_ENABLED:false}
+    redis:
+      enabled: ${MOPL_REDIS_HEALTH_ENABLED:false}

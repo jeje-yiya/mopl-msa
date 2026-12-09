@@ -1,0 +1,23 @@
+# 공통 설정
+spring:
+  profiles:
+    default: dev
+  jpa:
+    open-in-view: false
+  # 마이그레이션 파일명 규칙 검사
+  flyway:
+    validate-migration-naming: true
+
+# SQL 바인딩 값은 노출하지 않도록 설정
+logging:
+  level:
+    root: INFO
+    org.hibernate.orm.jdbc.bind: "OFF"
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+    version: openapi-3-1
+  swagger-ui:
+    operations-sorter: method
+    tags-sorter: alpha
