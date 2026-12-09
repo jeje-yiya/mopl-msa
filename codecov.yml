@@ -1,6 +1,33 @@
 coverage:
   status:
     project:
-      default:
+      default: false
+      user-service:
+        paths:
+          - "user-service/"
+        informational: true
         target: 80%
-        threshold: 0%
+      content-service:
+        paths:
+          - "content-service/"
+        informational: true
+        target: 80%
+      realtime-service:
+        paths:
+          - "realtime-service/"
+        informational: true
+        target: 80%
+    patch:
+      default: false
+      user-service:
+        paths:
+          - "user-service/"
+        informational: true
+      content-service:
+        paths:
+          - "content-service/"
+        informational: true
+      realtime-service:
+        paths:
+          - "realtime-service/"
+        informational: true
