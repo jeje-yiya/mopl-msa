@@ -6,6 +6,9 @@ build/
 !**/src/test/**/build/
 
 .env
+.env.*
+!.env.example
+.logs/
 AGENTS.md
 
 ### macOS ###

@@ -1,0 +1,20 @@
+spring:
+  datasource:
+    generate-unique-name: true
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  flyway:
+    enabled: false
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+
+# 현재 외부 서비스에 의존하지 않는 단위 및 컨텍스트 테스트 실행을 위해 설정.
+# 추후 Redis, Elasticsearch 등 외부 서비스와 연동하는 통합 테스트를 위해 별도의 테스트 프로필 또는 헬스체크를 활성화할 수 있음.
+management:
+  health:
+    elasticsearch:
+      enabled: false
+    redis:
+      enabled: false
