@@ -1,4 +1,4 @@
-package jejeyiya.mopl.user.users.entity;
+package jejeyiya.mopl.user.domain.user.entity;
 
 import jakarta.persistence.*;
 import lombok.AccessLevel;
