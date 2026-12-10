@@ -1,0 +1,19 @@
+spring:
+  datasource:
+    url: jdbc:mysql://${MOPL_DB_HOST}:${MOPL_DB_PORT:3306}/${MOPL_DB_NAME}
+    username: ${MOPL_DB_USERNAME}
+    password: ${MOPL_DB_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+
+logging:
+  level:
+    jejeyiya.mopl: INFO
+    org.hibernate.SQL: WARN
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

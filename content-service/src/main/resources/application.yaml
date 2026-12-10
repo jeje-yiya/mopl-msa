@@ -1,6 +1,8 @@
 spring:
+  config:
+    import: classpath:mopl-common.yaml
   application:
     name: content-service
 
 server:
-  port: 8082
+  port: ${SERVER_PORT:8082}
