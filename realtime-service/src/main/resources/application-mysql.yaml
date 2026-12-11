@@ -1,0 +1,6 @@
+spring:
+  datasource:
+    url: ${REALTIME_DB_URL}
+    username: ${REALTIME_DB_USERNAME}
+    password: ${REALTIME_DB_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
