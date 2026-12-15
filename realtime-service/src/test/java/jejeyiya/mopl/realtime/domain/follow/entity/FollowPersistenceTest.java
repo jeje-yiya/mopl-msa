@@ -16,7 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 저장 시 생성되는 UUID와 H2의 팔로우 테이블 기본 키를 검증합니다.
  */
 @SpringBootTest
-@ActiveProfiles("h2")
+@ActiveProfiles("test")
 @Transactional
 class FollowPersistenceTest {
 

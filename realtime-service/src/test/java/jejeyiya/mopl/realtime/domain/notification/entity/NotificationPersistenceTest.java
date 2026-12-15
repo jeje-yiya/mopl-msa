@@ -14,7 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** 저장 시 생성되는 알림 UUID와 H2 테이블의 기본 키를 검증합니다. */
 @SpringBootTest
-@ActiveProfiles("h2")
+@ActiveProfiles("test")
 @Transactional
 class NotificationPersistenceTest {
 
