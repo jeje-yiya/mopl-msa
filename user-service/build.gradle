@@ -31,7 +31,6 @@ dependencies {
 
     // DB
     runtimeOnly 'com.mysql:mysql-connector-j'
-    developmentOnly 'com.h2database:h2'
 
     // Migration
     runtimeOnly 'org.flywaydb:flyway-mysql'
