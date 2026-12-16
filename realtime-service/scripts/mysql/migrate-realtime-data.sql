@@ -1,5 +1,45 @@
 START TRANSACTION;
 
+CREATE TEMPORARY TABLE realtime_copy_preflight (
+    source_schema VARBINARY(256) NOT NULL,
+    conflicting_rows BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT realtime_copy_requires_distinct_schemas CHECK (source_schema <> 'mopl_realtime'),
+    CONSTRAINT realtime_copy_requires_no_conflicts CHECK (conflicting_rows = 0)
+);
+
+INSERT INTO realtime_copy_preflight (source_schema)
+VALUES (IF(@@lower_case_table_names = 0, DATABASE(), LOWER(DATABASE())));
+
+CREATE TEMPORARY TABLE realtime_copy_conflicts AS
+SELECT 'follows' AS table_name, legacy.id
+FROM follows AS legacy
+JOIN mopl_realtime.follows AS destination ON destination.id = legacy.id
+WHERE NOT (
+    legacy.created_at <=> destination.created_at
+    AND legacy.follower_id <=> destination.follower_id
+    AND legacy.followee_id <=> destination.followee_id
+)
+UNION ALL
+SELECT 'notifications', legacy.id
+FROM notifications AS legacy
+JOIN mopl_realtime.notifications AS destination ON destination.id = legacy.id
+WHERE NOT (
+    legacy.created_at <=> destination.created_at
+    AND legacy.receiver_id <=> destination.receiver_id
+    AND CAST(CONVERT(legacy.title USING utf8mb4) AS BINARY)
+        <=> CAST(CONVERT(destination.title USING utf8mb4) AS BINARY)
+    AND CAST(CONVERT(legacy.content USING utf8mb4) AS BINARY)
+        <=> CAST(CONVERT(destination.content USING utf8mb4) AS BINARY)
+    AND legacy.level <=> destination.level
+);
+
+SELECT table_name AS conflicting_table, BIN_TO_UUID(id) AS conflicting_id
+FROM realtime_copy_conflicts
+ORDER BY table_name, id;
+
+UPDATE realtime_copy_preflight
+SET conflicting_rows = (SELECT COUNT(*) FROM realtime_copy_conflicts);
+
 INSERT INTO mopl_realtime.follows (id, created_at, follower_id, followee_id)
 SELECT legacy.id, legacy.created_at, legacy.follower_id, legacy.followee_id
 FROM follows AS legacy

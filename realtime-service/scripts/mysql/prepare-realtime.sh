@@ -12,8 +12,9 @@ case "$mode" in
     printf '%s\n' 'Usage: bash realtime-service/scripts/mysql/prepare-realtime.sh [--recover-root | --copy-data]' \
       'Use the same REALTIME_DB_PASSWORD as the realtime service when preparing the local volume.' \
       'With no flag, use the current MySQL root password to prepare the realtime database.' \
-      '--recover-root stops local MySQL, sets a new root password, and prepares the database.' \
+      '--recover-root stops local MySQL, resets the root password for localhost and % (if present), and prepares the database.' \
       '--copy-data copies the legacy realtime rows after Flyway creates the destination tables.' \
+      'Copying requires a different source schema and stops if rows with the same ID contain different values.' \
       'Stop writes to the original and destination tables before copying.'
     exit 0
     ;;
@@ -26,7 +27,7 @@ cd "$script_dir/../../.."
 
 if [[ "$mode" != --copy-data ]]; then
   if [[ -z ${REALTIME_DB_PASSWORD:-} ]]; then
-    read -rsp 'Realtime MySQL account password: ' REALTIME_DB_PASSWORD
+    IFS= read -rsp 'Realtime MySQL account password: ' REALTIME_DB_PASSWORD
     printf '\n'
   fi
   [[ -n "$REALTIME_DB_PASSWORD" ]] || { printf '%s\n' 'A realtime MySQL account password is required.' >&2; exit 2; }
@@ -38,7 +39,7 @@ if [[ -z ${MOPL_LOCAL_MYSQL_ROOT_PASSWORD:-} ]]; then
   if [[ "$mode" == --recover-root ]]; then
     prompt='New local MySQL root password: '
   fi
-  read -rsp "$prompt" MOPL_LOCAL_MYSQL_ROOT_PASSWORD
+  IFS= read -rsp "$prompt" MOPL_LOCAL_MYSQL_ROOT_PASSWORD
   printf '\n'
 fi
 [[ -n "$MOPL_LOCAL_MYSQL_ROOT_PASSWORD" && "$MOPL_LOCAL_MYSQL_ROOT_PASSWORD" != *$'\n'* && "$MOPL_LOCAL_MYSQL_ROOT_PASSWORD" != *$'\r'* ]] || {
@@ -67,8 +68,11 @@ trap cleanup EXIT
 
 password=${MOPL_LOCAL_MYSQL_ROOT_PASSWORD//\'/\'\'}
 umask 077
-printf "SET SESSION sql_mode = 'NO_BACKSLASH_ESCAPES';\nALTER USER 'root'@'localhost' IDENTIFIED BY '%s';\n" "$password" \
-  > "$recovery_dir/reset.sql"
+{
+  printf '%s\n' "SET SESSION sql_mode = 'NO_BACKSLASH_ESCAPES';"
+  printf "ALTER USER IF EXISTS 'root'@'localhost' IDENTIFIED BY '%s', 'root'@'%%' IDENTIFIED BY '%s';\n" \
+    "$password" "$password"
+} > "$recovery_dir/reset.sql"
 chown -R mysql:mysql "$recovery_dir"
 /usr/local/bin/docker-entrypoint.sh mysqld --skip-networking --socket="$recovery_dir/mysql.sock" \
   --init-file="$recovery_dir/reset.sql" &
@@ -89,6 +93,7 @@ RECOVERY
     docker compose up -d mysql
     exit "$recovery_status"
   fi
+  printf '%s\n' 'The local MySQL root password was reset.'
 fi
 
 docker compose up -d --wait --wait-timeout 300 mysql
@@ -99,4 +104,10 @@ if [[ "$mode" == --copy-data ]]; then
   exit
 fi
 
-docker compose exec -T -e MOPL_LOCAL_MYSQL_ROOT_PASSWORD -e REALTIME_DB_PASSWORD mysql bash -s < "$script_dir/init-realtime.sh"
+preparation_status=0
+docker compose exec -T -e MOPL_LOCAL_MYSQL_ROOT_PASSWORD -e REALTIME_DB_PASSWORD \
+  mysql bash -s < "$script_dir/init-realtime.sh" || preparation_status=$?
+if [[ "$mode" == --recover-root && "$preparation_status" -ne 0 ]]; then
+  printf '%s\n' 'Realtime database preparation failed. Retry preparation with the new MySQL root password.' >&2
+fi
+exit "$preparation_status"
