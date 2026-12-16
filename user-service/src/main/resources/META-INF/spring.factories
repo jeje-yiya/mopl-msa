@@ -1,1 +1,2 @@
 org.springframework.boot.diagnostics.FailureAnalyzer=jejeyiya.mopl.user.global.config.LocalUserDatabaseFailureAnalyzer
+org.springframework.boot.EnvironmentPostProcessor=jejeyiya.mopl.user.global.config.UserDatabaseConfigLocation
