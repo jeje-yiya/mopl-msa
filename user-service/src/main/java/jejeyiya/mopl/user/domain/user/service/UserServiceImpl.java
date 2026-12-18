@@ -5,10 +5,14 @@ import jejeyiya.mopl.user.domain.user.dto.response.UserDto;
 import jejeyiya.mopl.user.domain.user.entity.User;
 import jejeyiya.mopl.user.domain.user.exception.DuplicateEmailException;
 import jejeyiya.mopl.user.domain.user.repository.UserRepository;
+import jejeyiya.mopl.user.global.exception.ErrorCode;
+import jejeyiya.mopl.user.global.exception.MoplException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.nio.charset.StandardCharsets;
 
 @Service
 @RequiredArgsConstructor
@@ -25,7 +29,12 @@ public class UserServiceImpl implements UserService {
             throw new DuplicateEmailException();
         }
 
-        String encoded = passwordEncoder.encode(request.password());
+        String password = request.password();
+        if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new MoplException(ErrorCode.INVALID_INPUT_VALUE);
+        }
+
+        String encoded = passwordEncoder.encode(password);
         User user = User.create(request.name(), request.email(), encoded);
         User savedUser = userRepository.save(user);
 

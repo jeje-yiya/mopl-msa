@@ -3,7 +3,7 @@ package jejeyiya.mopl.user.domain.user.dto.response;
 import jejeyiya.mopl.user.domain.user.entity.User;
 import jejeyiya.mopl.user.domain.user.entity.UserRole;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.UUID;
 
 public record UserDto(
@@ -13,7 +13,7 @@ public record UserDto(
         String profileImageUrl,
         UserRole role,
         boolean locked,
-        LocalDateTime createdAt
+        Instant createdAt
 ) {
 
     public static UserDto from(User user) {

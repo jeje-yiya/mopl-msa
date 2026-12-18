@@ -1,6 +1,7 @@
 package jejeyiya.mopl.user.global.exception;
 
 import lombok.extern.slf4j.Slf4j;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -26,5 +27,15 @@ public class GlobalExceptionHandler {
         ErrorCode errorCode = ErrorCode.INVALID_INPUT_VALUE;
         return ResponseEntity.status(errorCode.getHttpStatus())
                 .body(ErrorResponse.from(errorCode));
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<ErrorResponse> handleConstraintViolation(ConstraintViolationException ex) {
+        String constraintName = ex.getConstraintName();
+        if (constraintName != null && (constraintName.equals("uk_users_email")
+                || constraintName.endsWith(".uk_users_email"))) {
+            return ResponseEntity.badRequest().body(ErrorResponse.from(ErrorCode.DUPLICATE_EMAIL));
+        }
+        throw ex;
     }
 }

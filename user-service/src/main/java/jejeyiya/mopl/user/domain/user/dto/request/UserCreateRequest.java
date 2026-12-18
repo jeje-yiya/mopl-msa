@@ -12,7 +12,7 @@ public record UserCreateRequest(
         @NotBlank @Email @Size(max = 255)
         String email,
 
-        @NotBlank
+        @NotBlank @Size(min = 8, max = 72)
         String password
 ) {
 }
