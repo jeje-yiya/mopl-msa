@@ -9,6 +9,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 
 @Configuration
 @EnableWebSecurity
@@ -16,7 +17,7 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-        var signupRequest = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/users");
+        RequestMatcher signupRequest = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/users");
 
         return http
                 .authorizeHttpRequests(auth -> auth
