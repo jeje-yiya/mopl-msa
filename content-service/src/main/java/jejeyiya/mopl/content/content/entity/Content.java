@@ -1,17 +1,6 @@
 package jejeyiya.mopl.content.content.entity;
 
-import jakarta.persistence.CollectionTable;
-import jakarta.persistence.Column;
-import jakarta.persistence.ElementCollection;
-import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
-import jakarta.persistence.FetchType;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.Table;
+import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.HashSet;
@@ -20,11 +9,16 @@ import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.GeneratedColumn;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.annotation.LastModifiedDate;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 @Entity
 @Table(name = "contents")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
+@EntityListeners(AuditingEntityListener.class)
 public class Content {
 
     @Id
@@ -50,6 +44,9 @@ public class Content {
     @Column(nullable = false)
     private Long reviewCount = 0L;
 
+    @GeneratedColumn(
+        "CASE WHEN review_count = 0 THEN 0 ELSE rating_sum / review_count END"
+    )
     @Column(
         nullable = false,
         precision = 5,
@@ -74,11 +71,65 @@ public class Content {
     @Column(name = "tag", nullable = false, length = 100)
     private Set<String> tags = new HashSet<>();
 
+    @CreatedDate
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
+    @LastModifiedDate
     @Column(nullable = false)
     private Instant updatedAt;
 
     private Instant deletedAt;
+
+    private Content(
+        ContentType type,
+        String title,
+        String description,
+        String thumbnailUrl,
+        Set<String> tags,
+        ContentSource source,
+        String externalId
+    ) {
+        this.type = type;
+        this.title = title;
+        this.description = description;
+        this.thumbnailUrl = thumbnailUrl;
+        this.tags.addAll(tags);
+        this.source = source;
+        this.externalId = externalId;
+    }
+
+    public static Content create(
+        ContentType type,
+        String title,
+        String description,
+        String thumbnailUrl,
+        Set<String> tags,
+        ContentSource source,
+        String externalId
+    ) {
+        return new Content(
+            type, title, description, thumbnailUrl,
+            tags, source, externalId
+        );
+    }
+
+    public void update(
+        String title,
+        String description,
+        String thumbnailUrl,
+        Set<String> tags
+    ) {
+        this.title = title;
+        this.description = description;
+        this.thumbnailUrl = thumbnailUrl;
+
+        Set<String> newTags = new HashSet<>(tags);
+        this.tags.clear();
+        this.tags.addAll(newTags);
+    }
+
+    public void softDelete(Instant now) {
+        this.deletedAt = now;
+    }
 }

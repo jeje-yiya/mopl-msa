@@ -1,0 +1,1 @@
+org.springframework.boot.EnvironmentPostProcessor=jejeyiya.mopl.content.global.config.ContentDatabaseConfigLocation

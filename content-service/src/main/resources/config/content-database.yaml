@@ -1,0 +1,8 @@
+spring:
+  config:
+    activate:
+      on-profile: "dev & !prod"
+  datasource:
+    url: jdbc:mysql://${MOPL_DB_HOST:127.0.0.1}:${MOPL_DB_PORT:3307}/mopl_content
+    username: mopl_content
+    password: ${CONTENT_DB_PASSWORD}
