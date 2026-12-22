@@ -1,3 +1,4 @@
+SET SESSION sql_mode = CONCAT_WS(',', NULLIF(@@SESSION.sql_mode, ''), 'STRICT_ALL_TABLES');
 START TRANSACTION;
 
 CREATE TEMPORARY TABLE realtime_copy_preflight (
@@ -30,7 +31,8 @@ WHERE NOT (
         <=> CAST(CONVERT(destination.title USING utf8mb4) AS BINARY)
     AND CAST(CONVERT(legacy.content USING utf8mb4) AS BINARY)
         <=> CAST(CONVERT(destination.content USING utf8mb4) AS BINARY)
-    AND legacy.level <=> destination.level
+    AND CAST(CONVERT(legacy.level USING utf8mb4) AS BINARY)
+        <=> CAST(CONVERT(destination.level USING utf8mb4) AS BINARY)
 );
 
 SELECT table_name AS conflicting_table, BIN_TO_UUID(id) AS conflicting_id

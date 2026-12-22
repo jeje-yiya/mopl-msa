@@ -9,6 +9,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.util.Objects;
 import java.util.UUID;
 
 @Entity
@@ -17,18 +18,19 @@ import java.util.UUID;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Follow extends CreateEntity {
 
-    @Column(columnDefinition = "BINARY(16)")
+    @Column(nullable = false, columnDefinition = "BINARY(16)")
     private UUID followerId;
 
-    @Column(columnDefinition = "BINARY(16)")
+    @Column(nullable = false, columnDefinition = "BINARY(16)")
     private UUID followeeId;
 
     @Builder
     private Follow(UUID followerId, UUID followeeId) {
-        this.followerId = followerId;
-        this.followeeId = followeeId;
+        this.followerId = Objects.requireNonNull(followerId, "followerId is required");
+        this.followeeId = Objects.requireNonNull(followeeId, "followeeId is required");
     }
 
+    /** 팔로워와 팔로우 대상의 사용자 ID를 확인한 뒤 팔로우 관계를 생성합니다. */
     public static Follow create(UUID followerId, UUID followeeId) {
         return Follow.builder()
                 .followerId(followerId)

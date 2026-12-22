@@ -1,5 +1,5 @@
 #!/bin/bash
-set -eu
+set -euo pipefail
 
 if (( $# > 1 )); then
   printf '%s\n' 'Specify at most one option. Use --help for usage.' >&2
@@ -25,6 +25,8 @@ esac
 script_dir=$(cd "$(dirname "$0")" && pwd)
 cd "$script_dir/../../.."
 
+docker compose config --format json mysql | bash "$script_dir/mysql-entrypoint.sh" --check-compose-config
+
 if [[ "$mode" != --copy-data ]]; then
   if [[ -z ${REALTIME_DB_PASSWORD:-} ]]; then
     IFS= read -rsp 'Realtime MySQL account password: ' REALTIME_DB_PASSWORD
@@ -49,7 +51,36 @@ fi
 export MOPL_LOCAL_MYSQL_ROOT_PASSWORD
 
 if [[ "$mode" == --recover-root ]]; then
-  docker compose stop mysql
+  mysql_state=
+  mysql_containers=$(docker compose ps --all --quiet mysql)
+  while IFS= read -r container; do
+    [[ -n "$container" ]] || continue
+    container_state=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.oneoff"}} {{.State.Status}}' "$container")
+    case "$container_state" in
+      'True created'|'True exited'|'True dead') continue ;;
+      'True '*)
+        printf '%s\n' 'Stop the active one-off MySQL container before recovering the root password.' >&2
+        exit 1
+        ;;
+    esac
+    if [[ -n "$mysql_state" ]]; then
+      printf '%s\n' 'Root password recovery requires a single MySQL service container.' >&2
+      exit 1
+    fi
+    mysql_state=${container_state#* }
+  done <<< "$mysql_containers"
+  case "$mysql_state" in
+    running) docker compose stop mysql ;;
+    ''|created|exited|dead) ;;
+    paused)
+      printf '%s\n' 'MySQL is paused. Run docker compose unpause mysql before recovering the root password.' >&2
+      exit 1
+      ;;
+    *)
+      printf 'MySQL is not ready for root password recovery (state: %s). Stop MySQL and retry.\n' "$mysql_state" >&2
+      exit 1
+      ;;
+  esac
   recovery_status=0
   docker compose run --rm --no-deps -T -e MOPL_LOCAL_MYSQL_ROOT_PASSWORD --entrypoint /bin/bash mysql -s <<'RECOVERY' || recovery_status=$?
 set -eu
@@ -90,7 +121,9 @@ printf '%s\n' 'MySQL did not accept the new root password.' >&2
 exit 1
 RECOVERY
   if [[ "$recovery_status" -ne 0 ]]; then
-    docker compose up -d mysql
+    if [[ "$mysql_state" == running ]] && ! docker compose start mysql; then
+      printf '%s\n' 'MySQL was running before recovery. Start it again with docker compose start mysql.' >&2
+    fi
     exit "$recovery_status"
   fi
   printf '%s\n' 'The local MySQL root password was reset.'
@@ -99,7 +132,11 @@ fi
 docker compose up -d --wait --wait-timeout 300 mysql
 if [[ "$mode" == --copy-data ]]; then
   docker compose exec -T -e MOPL_LOCAL_MYSQL_ROOT_PASSWORD mysql bash -ec '
-    MYSQL_PWD="$MOPL_LOCAL_MYSQL_ROOT_PASSWORD" mysql --protocol=socket --user=root --database="$MYSQL_DATABASE"
+    bash /usr/local/bin/mopl-mysql-entrypoint.sh --check-names
+    destination=${REALTIME_DB_NAME:-mopl_realtime}
+    copy_sql=$(cat)
+    MYSQL_PWD="$MOPL_LOCAL_MYSQL_ROOT_PASSWORD" mysql --protocol=socket --user=root --database="$MYSQL_DATABASE" \
+      <<< "${copy_sql//mopl_realtime/$destination}"
   ' < "$script_dir/migrate-realtime-data.sql"
   exit
 fi
