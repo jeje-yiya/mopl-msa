@@ -6,3 +6,14 @@ spring:
 
 server:
   port: ${SERVER_PORT:8082}
+
+mopl:
+  external:
+    tmdb:
+      base-url: https://api.themoviedb.org/3
+      image-base-url: https://image.tmdb.org/t/p/w500
+      access-token: ${TMDB_ACCESS_TOKEN:}
+      language: ko-KR
+    sportsdb:
+      base-url: https://www.thesportsdb.com/api/v1/json
+      api-key: ${SPORTSDB_API_KEY:123}
