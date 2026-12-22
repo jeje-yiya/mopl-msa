@@ -18,6 +18,12 @@ public interface ContentRepository extends JpaRepository<Content, UUID> {
 
     Optional<Content> findByIdAndDeletedAtIsNull(UUID id);
 
+    Optional<Content> findBySourceAndTypeAndExternalId(
+        ContentSource source,
+        ContentType type,
+        String externalId
+    );
+
     boolean existsBySourceAndTypeAndExternalId(
         ContentSource source,
         ContentType type,
