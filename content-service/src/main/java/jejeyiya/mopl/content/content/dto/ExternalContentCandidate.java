@@ -14,6 +14,7 @@ public record ExternalContentCandidate(
     Set<String> tags
 ) {
     public ExternalContentCandidate {
+        description = description == null ? "" : description;
         tags = tags == null ? Set.of() : Set.copyOf(tags);
     }
 }

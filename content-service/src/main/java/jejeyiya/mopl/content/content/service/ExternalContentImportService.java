@@ -92,8 +92,7 @@ public class ExternalContentImportService {
         if (candidate.source() == null
             || candidate.type() == null
             || !StringUtils.hasText(candidate.externalId())
-            || !StringUtils.hasText(candidate.title())
-            || candidate.description() == null) {
+            || !StringUtils.hasText(candidate.title())) {
 
             throw new MoplException(ErrorCode.INVALID_INPUT_VALUE);
         }
