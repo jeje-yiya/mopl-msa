@@ -119,6 +119,7 @@ public class ReviewQueryRepository {
     private void validate(ReviewSearchRequest request) {
         if (request.limit() == null
             || request.limit() < 1
+            || request.limit() > 100
             || request.sortDirection() == null
             || (!"rating".equals(request.sortBy())
                 && !"createdAt".equals(request.sortBy()))) {
