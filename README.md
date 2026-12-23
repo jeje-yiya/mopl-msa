@@ -47,3 +47,9 @@ JDK 17, Gradle Wrapper와 Docker Compose를 사용합니다. 세 Spring Boot 서
 콘텐츠 서비스에 인증 없이 JSON을 요청하면 `/index.html`, `/api/playlists`, `/v3/api-docs`는 현재 401을 반환합니다. 정적 파일을 JAR에 포함하는 것과 브라우저에서 로그인 화면을 익명으로 여는 것은 별도의 검증 항목입니다.
 
 각 서비스에서 Swagger UI의 기본 경로는 `/swagger-ui.html`, OpenAPI JSON은 `/v3/api-docs`입니다. 로컬 OpenAPI는 코드잇 제공 명세와 별개로 현재 앱에 등록된 컨트롤러를 보여줍니다. 로그인과 플레이리스트·구독은 담당 도메인 구현 및 인증 연동 뒤에 응답을 대조합니다.
+
+### 1:1 대화 생성
+
+실시간 서비스의 `POST /api/conversations`는 `mopl_realtime`에 대화와 참여자 UUID를 저장합니다. 상대방의 이름과 프로필 이미지는 `MOPL_USER_SERVICE_BASE_URL`의 `GET /api/users/{userId}`로 조회합니다. 사용자 서비스 주소와 JWT 발급자 주소(`MOPL_JWT_ISSUER_URI`)의 로컬 기본값은 `http://127.0.0.1:8081`입니다. JWT의 `sub`는 사용자 UUID이며, 발급자 메타데이터 대신 공개 키 세트를 직접 지정할 때는 `SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI`를 설정합니다.
+
+요청 본문은 `{"withUserId":"상대 UUID"}`이며 Bearer 토큰과 CSRF 쿠키·헤더가 필요합니다. 새 대화는 `200`, `lastestMessage: null`, `hasUnread: false`를 반환합니다. 자기 자신, 존재하지 않는 상대, 이미 대화가 있는 상대에 대한 생성 요청은 `400`으로 처리합니다.

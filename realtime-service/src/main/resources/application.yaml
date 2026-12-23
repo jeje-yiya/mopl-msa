@@ -3,6 +3,11 @@ spring:
     import: classpath:mopl-common.yaml
   application:
     name: realtime-service
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${MOPL_JWT_ISSUER_URI:http://127.0.0.1:8081}
   flyway:
     enabled: true
   jpa:
@@ -11,3 +16,7 @@ spring:
 
 server:
   port: ${SERVER_PORT:8083}
+
+mopl:
+  user-service:
+    base-url: ${MOPL_USER_SERVICE_BASE_URL:http://127.0.0.1:8081}
