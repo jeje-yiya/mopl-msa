@@ -10,6 +10,8 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
@@ -35,6 +37,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.client.ExpectedCount;
@@ -46,8 +49,9 @@ import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-@SpringBootTest
+@SpringBootTest(properties = "spring.datasource.url=${SPRING_DATASOURCE_URL:jdbc:h2:mem:conversation_api}")
 @AutoConfigureMockMvc
+@ActiveProfiles({"dev", "test"})
 class ConversationApiTest {
 
     private static final UUID ALICE = UUID.fromString("f0000000-0000-4000-8000-000000000001");
@@ -155,6 +159,7 @@ class ConversationApiTest {
     void requiresBearerAndMatchingCsrfTokens() throws Exception {
         String body = requestBody(BOB);
         assertUnauthorized(post(null, body, null));
+        assertUnauthorized(post(null, body, CSRF));
         assertUnauthorized(post("invalid", body, CSRF));
         when(decoder.decode("bad-sub")).thenReturn(Jwt.withTokenValue("bad-sub")
                 .header("alg", "RS256").subject("1-1-1-1-1").build());
@@ -165,9 +170,18 @@ class ConversationApiTest {
     }
 
     @Test
+    void servesSwaggerUiAndItsAssetsWithoutBearerInDev() throws Exception {
+        mvc.perform(get("/swagger-ui.html"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/swagger-ui/index.html"));
+        mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
+        mvc.perform(get("/swagger-ui/swagger-ui-bundle.js")).andExpect(status().isOk());
+        mvc.perform(get("/v3/api-docs/swagger-config")).andExpect(status().isOk());
+    }
+
+    @Test
     void publishesCreateContractInLocalOpenApi() throws Exception {
-        var response = mvc.perform(get("/v3/api-docs").header("Authorization", "Bearer " + ALICE))
-                .andReturn().getResponse();
+        var response = mvc.perform(get("/v3/api-docs")).andReturn().getResponse();
         assertThat(response.getStatus()).isEqualTo(200);
         var document = json.readTree(response.getContentAsString());
         var operation = document.at("/paths/~1api~1conversations/post");
