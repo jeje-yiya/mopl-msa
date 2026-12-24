@@ -1,13 +1,8 @@
 package jejeyiya.mopl.realtime.client.user;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.time.Duration;
 import java.util.UUID;
-import jejeyiya.mopl.realtime.domain.conversation.dto.response.ConversationDto;
-import org.springframework.beans.factory.annotation.Value;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -15,26 +10,20 @@ import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.server.ResponseStatusException;
 
 @Component
+@RequiredArgsConstructor
 public class UserServiceClient {
 
-    private final RestClient client;
+    private final RestClient userRestClient;
 
-    UserServiceClient(@Value("${mopl.user-service.base-url}") URI baseUrl) {
-        var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
-        var factory = new JdkClientHttpRequestFactory(http);
-        factory.setReadTimeout(Duration.ofSeconds(5));
-        client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
-    }
-
-    public ConversationDto.UserSummary findUser(UUID id, String accessToken) {
+    public UserSummary findUser(UUID id, String accessToken) {
         try {
-            var profile = client.get().uri("/api/users/{id}", id)
+            var profile = userRestClient.get().uri("/api/users/{id}", id)
                     .headers(headers -> headers.setBearerAuth(accessToken))
                     .retrieve().body(UserProfile.class);
             if (profile == null || !id.equals(profile.id()) || profile.name() == null) {
                 throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "사용자 서비스 응답이 올바르지 않습니다.");
             }
-            return new ConversationDto.UserSummary(profile.id(), profile.name(), profile.profileImageUrl());
+            return new UserSummary(profile.id(), profile.name(), profile.profileImageUrl());
         } catch (RestClientResponseException ex) {
             if (ex.getStatusCode().value() == 404) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "대화 상대를 찾을 수 없습니다.");

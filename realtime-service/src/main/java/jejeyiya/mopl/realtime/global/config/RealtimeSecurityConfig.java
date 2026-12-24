@@ -1,12 +1,10 @@
 package jejeyiya.mopl.realtime.global.config;
 
-import io.swagger.v3.oas.models.Components;
-import io.swagger.v3.oas.models.OpenAPI;
-import io.swagger.v3.oas.models.security.SecurityRequirement;
-import io.swagger.v3.oas.models.security.SecurityScheme;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import jejeyiya.mopl.realtime.global.exception.ErrorResponse;
+import jejeyiya.mopl.realtime.global.security.CurrentUser;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
@@ -16,7 +14,9 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationProvider;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
@@ -27,18 +27,8 @@ import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import tools.jackson.databind.ObjectMapper;
 
 @Configuration
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 class RealtimeSecurityConfig {
-
-    @Bean
-    OpenAPI realtimeOpenApi() {
-        return new OpenAPI()
-                .components(new Components()
-                        .addSecuritySchemes("BearerAuth", new SecurityScheme()
-                                .type(SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("JWT"))
-                        .addSecuritySchemes("CsrfToken", new SecurityScheme().type(SecurityScheme.Type.APIKEY)
-                                .in(SecurityScheme.In.HEADER).name("X-XSRF-TOKEN")))
-                .addSecurityItem(new SecurityRequirement().addList("BearerAuth").addList("CsrfToken"));
-    }
 
     @Bean
     SecurityFilterChain realtimeSecurity(HttpSecurity http, JwtDecoder decoder, ObjectMapper json) throws Exception {
@@ -47,7 +37,11 @@ class RealtimeSecurityConfig {
             writeError(json, response, 401, "Unauthorized", "인증이 필요합니다.");
         };
         // The browser contract requires both bearer authentication and the CSRF cookie/header pair.
-        var bearer = new BearerTokenAuthenticationFilter(new ProviderManager(new JwtAuthenticationProvider(decoder)));
+        var provider = new JwtAuthenticationProvider(decoder);
+        var defaults = new JwtAuthenticationConverter();
+        provider.setJwtAuthenticationConverter(jwt -> new JwtAuthenticationToken(jwt,
+                CurrentUser.from(jwt), defaults.convert(jwt).getAuthorities()));
+        var bearer = new BearerTokenAuthenticationFilter(new ProviderManager(provider));
         bearer.setAuthenticationEntryPoint(unauthorized);
         return http
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))

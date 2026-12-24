@@ -2,40 +2,49 @@ package jejeyiya.mopl.realtime.domain.conversation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.client.ExpectedCount.once;
+import static org.springframework.test.web.client.ExpectedCount.twice;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
-import com.sun.net.httpserver.HttpServer;
-import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
+import jakarta.servlet.http.Cookie;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
-import jejeyiya.mopl.realtime.domain.conversation.dto.request.ConversationCreateRequest;
-import jejeyiya.mopl.realtime.domain.conversation.dto.response.ConversationDto;
 import jejeyiya.mopl.realtime.domain.conversation.repository.ConversationRepository;
-import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.client.ExpectedCount;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.test.web.client.ResponseActions;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest
+@AutoConfigureMockMvc
 class ConversationApiTest {
 
     private static final UUID ALICE = UUID.fromString("f0000000-0000-4000-8000-000000000001");
@@ -44,26 +53,28 @@ class ConversationApiTest {
     private static final UUID UNAVAILABLE = UUID.fromString("10000000-0000-4000-8000-000000000004");
     private static final String CSRF = "1bb91a48-7546-4bee-8e65-c1a896a64337";
 
-    private static final HttpClient HTTP = HttpClient.newHttpClient();
-    private static final HttpServer USERS = startUsers();
+    private static MockRestServiceServer users;
+    @TestBean(methodName = "stubUserService") RestClient userRestClient;
 
-    @LocalServerPort int port;
+    @Autowired MockMvc mvc;
     @Autowired ConversationRepository conversations;
     @Autowired ObjectMapper json;
     @MockitoBean JwtDecoder decoder;
 
-    @DynamicPropertySource
-    static void userServiceUrl(DynamicPropertyRegistry registry) {
-        registry.add("mopl.user-service.base-url", () -> "http://127.0.0.1:" + USERS.getAddress().getPort());
+    static RestClient stubUserService() {
+        var builder = RestClient.builder().baseUrl("http://user-service");
+        users = MockRestServiceServer.bindTo(builder).ignoreExpectOrder(true).build();
+        return builder.build();
     }
 
-    @AfterAll
-    static void stopUserService() {
-        USERS.stop(0);
+    @AfterEach
+    void verifyUserRequests() {
+        users.verify();
     }
 
     @BeforeEach
     void setUp() {
+        users.reset();
         conversations.deleteAll();
         for (UUID user : List.of(ALICE, BOB)) {
             String token = user.toString();
@@ -75,9 +86,10 @@ class ConversationApiTest {
 
     @Test
     void createsConversationWithPartnerProfileAndEmptyMessage() throws Exception {
+        expectProfile(ALICE, BOB, once());
         var response = create(ALICE, BOB);
-        assertThat(response.statusCode()).isEqualTo(200);
-        JsonNode dto = json.readTree(response.body());
+        assertThat(response.getStatus()).isEqualTo(200);
+        JsonNode dto = json.readTree(response.getContentAsString());
         assertThat(dto.propertyNames()).containsExactlyInAnyOrder("id", "with", "lastestMessage", "hasUnread");
         assertThat(dto.path("with").path("userId").asString()).isEqualTo(BOB.toString());
         assertThat(dto.path("with").path("name").asString()).isEqualTo("Bob");
@@ -90,10 +102,12 @@ class ConversationApiTest {
 
     @Test
     void enforcesUniquePairForConcurrentOppositeRequestsAndRetry() throws Exception {
+        expectProfile(ALICE, BOB, twice());
+        expectProfile(BOB, ALICE, once());
         var pool = Executors.newFixedThreadPool(2);
         try {
-            var jobs = List.<Callable<Integer>>of(() -> create(ALICE, BOB).statusCode(),
-                    () -> create(BOB, ALICE).statusCode());
+            var jobs = List.<Callable<Integer>>of(() -> create(ALICE, BOB).getStatus(),
+                    () -> create(BOB, ALICE).getStatus());
             var results = pool.invokeAll(jobs);
             assertThat(List.of(results.get(0).get(), results.get(1).get())).containsExactlyInAnyOrder(200, 400);
         } finally {
@@ -112,6 +126,8 @@ class ConversationApiTest {
 
     @Test
     void rejectsSelfAndUnknownUserAndRollsBackOnUpstreamFailure() throws Exception {
+        expectUser(ALICE, MISSING, once()).andRespond(withStatus(HttpStatus.NOT_FOUND));
+        expectUser(ALICE, UNAVAILABLE, once()).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
         assertError(create(ALICE, ALICE), 400);
         assertError(create(ALICE, MISSING), 400);
         assertError(create(ALICE, UNAVAILABLE), 500);
@@ -123,6 +139,9 @@ class ConversationApiTest {
         String body = requestBody(BOB);
         assertError(post(null, body, null), 401);
         assertError(post("invalid", body, CSRF), 401);
+        when(decoder.decode("bad-sub")).thenReturn(Jwt.withTokenValue("bad-sub")
+                .header("alg", "RS256").subject("1-1-1-1-1").build());
+        assertError(post("bad-sub", body, CSRF), 401);
         assertError(post(ALICE.toString(), body, null), 400);
         assertError(post(ALICE.toString(), body, "different-token"), 400);
         assertThat(conversations.count()).isZero();
@@ -130,11 +149,10 @@ class ConversationApiTest {
 
     @Test
     void publishesCreateContractInLocalOpenApi() throws Exception {
-        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/v3/api-docs"))
-                .header("Authorization", "Bearer " + ALICE).build();
-        var response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
-        assertThat(response.statusCode()).isEqualTo(200);
-        var document = json.readTree(response.body());
+        var response = mvc.perform(get("/v3/api-docs").header("Authorization", "Bearer " + ALICE))
+                .andReturn().getResponse();
+        assertThat(response.getStatus()).isEqualTo(200);
+        var document = json.readTree(response.getContentAsString());
         var operation = document.at("/paths/~1api~1conversations/post");
         assertThat(operation.path("responses").propertyNames()).contains("200", "400", "401", "500");
         assertThat(operation.at("/requestBody/content/application~1json/schema/$ref").asString())
@@ -146,14 +164,14 @@ class ConversationApiTest {
         assertThat(security.get(0).propertyNames()).containsExactlyInAnyOrder("BearerAuth", "CsrfToken");
     }
 
-    private void assertError(HttpResponse<String> response, int status) {
-        assertThat(response.statusCode()).as(response.body()).isEqualTo(status);
-        JsonNode error = json.readTree(response.body());
+    private void assertError(MockHttpServletResponse response, int status) throws Exception {
+        assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(status);
+        JsonNode error = json.readTree(response.getContentAsString());
         assertThat(error.path("exceptionName").asString()).isNotBlank();
         assertThat(error.path("message").asString()).isNotBlank();
     }
 
-    private HttpResponse<String> create(UUID requester, UUID partner) throws Exception {
+    private MockHttpServletResponse create(UUID requester, UUID partner) throws Exception {
         return post(requester.toString(), requestBody(partner), CSRF);
     }
 
@@ -161,49 +179,26 @@ class ConversationApiTest {
         return "{\"withUserId\":\"" + partner + "\"}";
     }
 
-    private HttpResponse<String> post(String token, String body, String csrfHeader) throws Exception {
-        var builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/conversations"))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body));
+    private MockHttpServletResponse post(String token, String body, String csrfHeader) throws Exception {
+        var request = MockMvcRequestBuilders.post("/api/conversations").contentType(MediaType.APPLICATION_JSON).content(body);
         if (token != null) {
-            builder.header("Authorization", "Bearer " + token);
+            request.header("Authorization", "Bearer " + token);
         }
         if (csrfHeader != null) {
-            builder.header("Cookie", "XSRF-TOKEN=" + CSRF).header("X-XSRF-TOKEN", csrfHeader);
+            request.cookie(new Cookie("XSRF-TOKEN", CSRF)).header("X-XSRF-TOKEN", csrfHeader);
         }
-        return HTTP.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        return mvc.perform(request).andReturn().getResponse();
     }
 
-    private static HttpServer startUsers() {
-        try {
-            HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-            server.createContext("/api/users/", exchange -> {
-                String id = exchange.getRequestURI().getPath().substring("/api/users/".length());
-                String auth = exchange.getRequestHeaders().getFirst("Authorization");
-                String expectedToken = id.equals(ALICE.toString()) ? BOB.toString() : ALICE.toString();
-                int status = 200;
-                if (!("Bearer " + expectedToken).equals(auth) || !"GET".equals(exchange.getRequestMethod())) {
-                    status = 401;
-                } else if (id.equals(MISSING.toString())) {
-                    status = 404;
-                } else if (id.equals(UNAVAILABLE.toString())) {
-                    status = 503;
-                }
-                String name = id.equals(BOB.toString()) ? "Bob" : "Alice";
-                String profile = """
-                        {"id":"%s","name":"%s","profileImageUrl":"https://example.org/bob.png","email":"hidden@example.org"}
-                        """.formatted(id, name);
-                byte[] payload = profile.getBytes(StandardCharsets.UTF_8);
-                try (exchange) {
-                    exchange.getResponseHeaders().add("Content-Type", "application/json");
-                    exchange.sendResponseHeaders(status, payload.length);
-                    exchange.getResponseBody().write(payload);
-                }
-            });
-            server.start();
-            return server;
-        } catch (IOException ex) {
-            throw new IllegalStateException(ex);
-        }
+    private ResponseActions expectUser(UUID requester, UUID partner, ExpectedCount count) {
+        return users.expect(count, requestTo("http://user-service/api/users/" + partner))
+                .andExpect(method(HttpMethod.GET)).andExpect(header("Authorization", "Bearer " + requester));
+    }
+
+    private void expectProfile(UUID requester, UUID partner, ExpectedCount count) {
+        String profile = """
+                {"id":"%s","name":"Bob","profileImageUrl":"https://example.org/bob.png"}
+                """.formatted(partner);
+        expectUser(requester, partner, count).andRespond(withSuccess(profile, MediaType.APPLICATION_JSON));
     }
 }
