@@ -12,6 +12,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import jakarta.servlet.http.Cookie;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -29,6 +30,8 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -101,6 +104,20 @@ class ConversationApiTest {
     }
 
     @Test
+    void preservesJwtScopeAndBearerAuthoritiesDuringRequest() throws Exception {
+        String token = ALICE.toString();
+        when(decoder.decode(token)).thenReturn(Jwt.withTokenValue(token).header("alg", "RS256")
+                .subject(token).claim("scope", "read write").build());
+        expectUser(ALICE, BOB, once()).andExpect(request -> {
+            var authentication = SecurityContextHolder.getContext().getAuthentication();
+            assertThat(authentication.getName()).isEqualTo(token);
+            assertThat(authentication.getAuthorities()).extracting(GrantedAuthority::getAuthority)
+                    .containsExactlyInAnyOrder("SCOPE_read", "SCOPE_write", "FACTOR_BEARER");
+        }).andRespond(withSuccess("{\"id\":\"" + BOB + "\",\"name\":\"Bob\"}", MediaType.APPLICATION_JSON));
+        assertThat(create(ALICE, BOB).getStatus()).isEqualTo(200);
+    }
+
+    @Test
     void enforcesUniquePairForConcurrentOppositeRequestsAndRetry() throws Exception {
         expectProfile(ALICE, BOB, twice());
         expectProfile(BOB, ALICE, once());
@@ -137,11 +154,11 @@ class ConversationApiTest {
     @Test
     void requiresBearerAndMatchingCsrfTokens() throws Exception {
         String body = requestBody(BOB);
-        assertError(post(null, body, null), 401);
-        assertError(post("invalid", body, CSRF), 401);
+        assertUnauthorized(post(null, body, null));
+        assertUnauthorized(post("invalid", body, CSRF));
         when(decoder.decode("bad-sub")).thenReturn(Jwt.withTokenValue("bad-sub")
                 .header("alg", "RS256").subject("1-1-1-1-1").build());
-        assertError(post("bad-sub", body, CSRF), 401);
+        assertUnauthorized(post("bad-sub", body, CSRF));
         assertError(post(ALICE.toString(), body, null), 400);
         assertError(post(ALICE.toString(), body, "different-token"), 400);
         assertThat(conversations.count()).isZero();
@@ -159,9 +176,24 @@ class ConversationApiTest {
                 .endsWith("/ConversationCreateRequest");
         assertThat(operation.at("/responses/200/content/application~1json/schema/$ref").asString())
                 .endsWith("/ConversationDto");
+        var schemes = document.at("/components/securitySchemes");
+        assertThat(schemes.at("/BearerAuth/type").asString()).isEqualTo("http");
+        assertThat(schemes.at("/BearerAuth/scheme").asString()).isEqualTo("bearer");
+        assertThat(schemes.at("/BearerAuth/bearerFormat").asString()).isEqualTo("JWT");
+        assertThat(schemes.at("/CsrfToken/type").asString()).isEqualTo("apiKey");
+        assertThat(schemes.at("/CsrfToken/in").asString()).isEqualTo("header");
+        assertThat(schemes.at("/CsrfToken/name").asString()).isEqualTo("X-XSRF-TOKEN");
         var security = operation.has("security") ? operation.path("security") : document.path("security");
         assertThat(security.size()).isOne();
         assertThat(security.get(0).propertyNames()).containsExactlyInAnyOrder("BearerAuth", "CsrfToken");
+    }
+
+    private void assertUnauthorized(MockHttpServletResponse response) throws Exception {
+        assertThat(response.getStatus()).isEqualTo(401);
+        assertThat(response.getHeader("WWW-Authenticate")).isEqualTo("Bearer");
+        assertThat(json.readTree(response.getContentAsString(StandardCharsets.UTF_8))).isEqualTo(json.readTree("""
+                {"exceptionName":"Unauthorized","message":"인증이 필요합니다.","details":{}}
+                """));
     }
 
     private void assertError(MockHttpServletResponse response, int status) throws Exception {
