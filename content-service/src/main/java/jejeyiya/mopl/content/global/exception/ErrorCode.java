@@ -17,8 +17,7 @@ public enum ErrorCode {
 
     // PLAYLIST
     PLAYLIST_ATTRIBUTE_VALUE_INVALID(HttpStatus.BAD_REQUEST, "플레이리스트 속성이 올바르지 않습니다."),
-    OWNER_NOT_FOUND(HttpStatus.UNAUTHORIZED, "인증된 사용자를 찾을 수 없습니다."),
-    OWNER_LOOKUP_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "소유자 정보를 확인할 수 없습니다."),
+    INVALID_PLAYLIST_OWNER(HttpStatus.INTERNAL_SERVER_ERROR, "플레이리스트 소유자 정보가 올바르지 않습니다."),
 
     // GLOBAL/COMMON
     ADVISORY_LOCK_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "DB락 처리에 실패했습니다."),
