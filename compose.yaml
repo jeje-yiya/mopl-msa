@@ -1,15 +1,25 @@
 services:
   mysql:
     image: mysql:9.7.4.1
+    entrypoint: ["/bin/bash", "/usr/local/bin/mopl-mysql-entrypoint.sh"]
+    command: ["mysqld"]
     environment:
       MYSQL_DATABASE: ${MOPL_DB_NAME:-mopl}
       MYSQL_USER: ${MOPL_DB_USERNAME:-mopl}
       MYSQL_PASSWORD: ${MOPL_DB_PASSWORD:?Set MOPL_DB_PASSWORD in .env}
       MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      REALTIME_DB_NAME: ${REALTIME_DB_NAME:-mopl_realtime}
+      REALTIME_DB_ACCOUNT: ${REALTIME_DB_ACCOUNT:-mopl_realtime}
     ports:
       - "127.0.0.1:${MOPL_DB_PORT:-3307}:3306"
     volumes:
       - mysql-9-data:/var/lib/mysql
+      - type: bind
+        source: ./realtime-service/scripts/mysql/mysql-entrypoint.sh
+        target: /usr/local/bin/mopl-mysql-entrypoint.sh
+        read_only: true
+        bind:
+          create_host_path: false
     healthcheck:
       test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --protocol=TCP -h 127.0.0.1 -u\"$$MYSQL_USER\" \"$$MYSQL_DATABASE\" -e 'SELECT 1'"]
       interval: 5s
