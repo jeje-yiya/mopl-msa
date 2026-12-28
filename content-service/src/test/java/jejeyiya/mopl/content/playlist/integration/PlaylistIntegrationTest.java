@@ -23,6 +23,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -53,6 +54,7 @@ class PlaylistIntegrationTest {
     @Autowired
     private EntityManager entityManager;
 
+    private final PlaylistCreateRequest createRequest = new PlaylistCreateRequest("보고 싶은 영화", "이번 주에 볼 것 모음");
     private final UserSummary owner = new UserSummary(UUID.randomUUID(), "우디", null);
 
     @Test
@@ -80,8 +82,8 @@ class PlaylistIntegrationTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.owner.userId").value(owner.userId().toString()))
                 .andExpect(jsonPath("$.owner.name").value(owner.name()))
-                .andExpect(jsonPath("$.title").value("보고 싶은 영화"))
-                .andExpect(jsonPath("$.description").value("이번 주에 볼 것 모음"))
+                .andExpect(jsonPath("$.title").value(createRequest.title()))
+                .andExpect(jsonPath("$.description").value(createRequest.description()))
                 .andExpect(jsonPath("$.updatedAt").isNotEmpty())
                 .andExpect(jsonPath("$.contents").isArray())
                 .andExpect(jsonPath("$.contents").isEmpty())
@@ -94,8 +96,8 @@ class PlaylistIntegrationTest {
 
         Playlist saved = playlistRepository.findById(UUID.fromString(objectMapper.readTree(response).get("id").asString())).orElseThrow();
         assertThat(saved.getOwnerId()).isEqualTo(owner.userId());
-        assertThat(saved.getTitle()).isEqualTo("보고 싶은 영화");
-        assertThat(saved.getDescription()).isEqualTo("이번 주에 볼 것 모음");
+        assertThat(saved.getTitle()).isEqualTo(createRequest.title());
+        assertThat(saved.getDescription()).isEqualTo(createRequest.description());
     }
 
     @ParameterizedTest(name = "유효한 CSRF 토큰 포함 여부 = {0}")
@@ -149,8 +151,10 @@ class PlaylistIntegrationTest {
     private MockHttpServletRequestBuilder requestWithOwnerId() {
         return post("/api/playlists")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""
-                        {"title":"영화","description":"주말에 볼 영화","ownerId":"%s"}
-                        """.formatted(UUID.randomUUID()));
+                .content(objectMapper.writeValueAsBytes(Map.of(
+                        "title", createRequest.title(),
+                        "description", createRequest.description(),
+                        "ownerId", UUID.randomUUID()
+                )));
     }
 }
