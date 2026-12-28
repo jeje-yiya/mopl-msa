@@ -45,6 +45,8 @@ class RealtimeMySqlIntegrationTest {
     static final String HIBERNATE_VALIDATE = "spring.jpa.hibernate.ddl-auto=validate";
     private static final String INITIAL_MIGRATION = "db/migration/V202612111730__create_realtime_tables.sql";
     private static final String REQUIRED_USER_IDS_MIGRATION = "db/migration/V202612221500__require_realtime_user_ids.sql";
+    private static final String REQUIRED_NOTIFICATION_FIELDS_MIGRATION =
+            "db/migration/V202612281200__require_notification_fields.sql";
     private static final String DESTINATION_SCHEMA = "mopl_realtime";
     private static final int MYSQL_TIMEOUT_SECONDS = 20;
 
@@ -84,8 +86,8 @@ class RealtimeMySqlIntegrationTest {
                     });
             assertThat(restarted.getBean(JdbcTemplate.class).queryForObject("""
                     SELECT COUNT(*) FROM flyway_schema_history
-                    WHERE version IN ('202612111730', '202612221500') AND success = TRUE
-                    """, Integer.class)).isEqualTo(2);
+                    WHERE version IN ('202612111730', '202612221500', '202612281200') AND success = TRUE
+                    """, Integer.class)).isEqualTo(3);
         }
     }
 
@@ -163,6 +165,44 @@ class RealtimeMySqlIntegrationTest {
         assertThat(assertMysql(legacySchema, nullableColumnsQuery)).isEqualTo("0");
         assertThat(assertMysql(legacySchema, "SELECT COUNT(*) FROM notifications WHERE receiver_id IS NOT NULL;"))
                 .isEqualTo("1");
+    }
+
+    @Test
+    void 기존_알림의_필수_값이_누락되면_보존하고_보정_후_제약을_추가한다() throws Exception {
+        // given
+        var legacySchema = "realtime_upgrade_" + UUID.randomUUID().toString().replace("-", "");
+        var initialMigration = new ClassPathResource(INITIAL_MIGRATION).getContentAsString(StandardCharsets.UTF_8);
+        var requiredIdsMigration = new ClassPathResource(REQUIRED_USER_IDS_MIGRATION).getContentAsString(StandardCharsets.UTF_8);
+        var migration = "SET SESSION sql_mode = '';\n"
+                + new ClassPathResource(REQUIRED_NOTIFICATION_FIELDS_MIGRATION).getContentAsString(StandardCharsets.UTF_8);
+        assertMysql(DESTINATION_SCHEMA, "CREATE DATABASE " + legacySchema);
+        assertMysql(legacySchema, initialMigration);
+        assertMysql(legacySchema, requiredIdsMigration);
+        assertMysql(legacySchema, """
+                INSERT INTO notifications (id, receiver_id, content, level)
+                VALUES (UUID_TO_BIN(UUID()), UUID_TO_BIN(UUID()), '기존 본문', 'WARNING');
+                """);
+
+        // when
+        var failure = runMysql(legacySchema, migration);
+
+        // then
+        assertThat(failure.exitCode()).isNotZero();
+        assertThat(failure.output()).contains("notification_fields_must_be_present");
+        var nullableColumnsQuery = """
+                SELECT COUNT(*) FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'notifications'
+                  AND COLUMN_NAME IN ('title', 'content', 'level') AND IS_NULLABLE = 'YES';
+                """;
+        assertThat(assertMysql(legacySchema, nullableColumnsQuery)).isEqualTo("3");
+        assertThat(assertMysql(legacySchema, "SELECT title, content, level FROM notifications;"))
+                .isEqualTo("NULL\t기존 본문\tWARNING");
+
+        assertMysql(legacySchema, "UPDATE notifications SET title = '보정된 제목';");
+        assertMysql(legacySchema, migration);
+        assertThat(assertMysql(legacySchema, nullableColumnsQuery)).isEqualTo("0");
+        assertThat(assertMysql(legacySchema, "SELECT title, content, level FROM notifications;"))
+                .isEqualTo("보정된 제목\t기존 본문\tWARNING");
     }
 
     private ConfigurableApplicationContext startApplication() {

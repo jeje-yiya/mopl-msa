@@ -1,6 +1,7 @@
 package jejeyiya.mopl.realtime.domain.notification.entity;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import jakarta.persistence.EntityManager;
 import java.util.List;
@@ -12,7 +13,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 저장 시 생성되는 알림 UUID와 H2 테이블의 기본 키를 검증합니다. */
+/** 알림 생성 조건과 저장 시 생성되는 UUID 및 H2 테이블의 기본 키를 검증합니다. */
 @SpringBootTest
 @ActiveProfiles("test")
 @Transactional
@@ -25,6 +26,26 @@ class NotificationPersistenceTest {
     NotificationPersistenceTest(EntityManager entityManager, JdbcTemplate jdbcTemplate) {
         this.entityManager = entityManager;
         this.jdbcTemplate = jdbcTemplate;
+    }
+
+    @Test
+    void 제목_본문_등급_중_하나라도_누락되면_알림을_생성할_수_없다() {
+        // given
+        UUID receiverId = UUID.randomUUID();
+        String title = "새 팔로워";
+        String content = "팔로워가 생겼어요.";
+        Level level = Level.INFO;
+
+        // when and then
+        assertThatNullPointerException()
+                .isThrownBy(() -> Notification.create(receiverId, null, content, level))
+                .withMessage("title is required");
+        assertThatNullPointerException()
+                .isThrownBy(() -> Notification.create(receiverId, title, null, level))
+                .withMessage("content is required");
+        assertThatNullPointerException()
+                .isThrownBy(() -> Notification.create(receiverId, title, content, null))
+                .withMessage("level is required");
     }
 
     @Test
