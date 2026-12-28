@@ -22,7 +22,7 @@ subprojects {
         }
 
         // 공통 설정 한곳에서 관리 및 각 서비스 JAR에 포함
-        sourceSets.main.resources.srcDir(rootProject.file('config/spring'))
+        sourceSets.main.resources.srcDir(rootProject.file('config/spring/shared'))
         sourceSets.test.resources.srcDir(rootProject.file('src/test/resources'))
 
         dependencies {

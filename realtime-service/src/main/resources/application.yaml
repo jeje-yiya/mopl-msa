@@ -3,6 +3,11 @@ spring:
     import: classpath:mopl-common.yaml
   application:
     name: realtime-service
+  flyway:
+    enabled: true
+  jpa:
+    hibernate:
+      ddl-auto: validate
 
 server:
   port: ${SERVER_PORT:8083}
