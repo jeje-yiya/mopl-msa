@@ -1,12 +1,14 @@
 package jejeyiya.mopl.realtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import jakarta.persistence.EntityManagerFactory;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -45,8 +47,6 @@ class RealtimeMySqlIntegrationTest {
     static final String HIBERNATE_VALIDATE = "spring.jpa.hibernate.ddl-auto=validate";
     private static final String INITIAL_MIGRATION = "db/migration/V202612111730__create_realtime_tables.sql";
     private static final String REQUIRED_USER_IDS_MIGRATION = "db/migration/V202612221500__require_realtime_user_ids.sql";
-    private static final String REQUIRED_NOTIFICATION_FIELDS_MIGRATION =
-            "db/migration/V202612281200__require_notification_fields.sql";
     private static final String DESTINATION_SCHEMA = "mopl_realtime";
     private static final int MYSQL_TIMEOUT_SECONDS = 20;
 
@@ -168,27 +168,26 @@ class RealtimeMySqlIntegrationTest {
     }
 
     @Test
-    void 기존_알림의_필수_값이_누락되면_보존하고_보정_후_제약을_추가한다() throws Exception {
+    void 기존_알림의_누락값을_보정하면_Flyway_이력_복구_없이_재시작한다() throws Exception {
         // given
-        var legacySchema = "realtime_upgrade_" + UUID.randomUUID().toString().replace("-", "");
-        var initialMigration = new ClassPathResource(INITIAL_MIGRATION).getContentAsString(StandardCharsets.UTF_8);
-        var requiredIdsMigration = new ClassPathResource(REQUIRED_USER_IDS_MIGRATION).getContentAsString(StandardCharsets.UTF_8);
-        var migration = "SET SESSION sql_mode = '';\n"
-                + new ClassPathResource(REQUIRED_NOTIFICATION_FIELDS_MIGRATION).getContentAsString(StandardCharsets.UTF_8);
+        var legacySchema = "realtimeupgrade" + UUID.randomUUID().toString().replace("-", "");
+        var catalog = "--spring.datasource.hikari.catalog=" + legacySchema;
         assertMysql(DESTINATION_SCHEMA, "CREATE DATABASE " + legacySchema);
-        assertMysql(legacySchema, initialMigration);
-        assertMysql(legacySchema, requiredIdsMigration);
+        assertMysql(DESTINATION_SCHEMA, "GRANT ALL ON `" + legacySchema + "`.* TO 'mopl_realtime'@'%';");
+        try (var previous = startApplication(catalog, "--spring.flyway.target=202612221500")) {
+            assertThat(previous.getBean(JdbcTemplate.class).queryForObject("SELECT DATABASE()", String.class))
+                    .isEqualTo(legacySchema);
+        }
         assertMysql(legacySchema, """
                 INSERT INTO notifications (id, receiver_id, content, level)
                 VALUES (UUID_TO_BIN(UUID()), UUID_TO_BIN(UUID()), '기존 본문', 'WARNING');
                 """);
 
-        // when
-        var failure = runMysql(legacySchema, migration);
-
-        // then
-        assertThat(failure.exitCode()).isNotZero();
-        assertThat(failure.output()).contains("notification_fields_must_be_present");
+        // when and then
+        assertThatThrownBy(() -> startApplication(catalog).close())
+                .hasRootCauseMessage("Fill in NULL title, content, or level values in notifications before restarting.");
+        var migrationHistoryQuery = "SELECT success FROM flyway_schema_history WHERE version = '202612281200';";
+        assertThat(assertMysql(legacySchema, migrationHistoryQuery)).isEmpty();
         var nullableColumnsQuery = """
                 SELECT COUNT(*) FROM information_schema.COLUMNS
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'notifications'
@@ -199,18 +198,23 @@ class RealtimeMySqlIntegrationTest {
                 .isEqualTo("NULL\t기존 본문\tWARNING");
 
         assertMysql(legacySchema, "UPDATE notifications SET title = '보정된 제목';");
-        assertMysql(legacySchema, migration);
+        try (var restarted = startApplication(catalog)) {
+            assertThat(restarted.isActive()).isTrue();
+        }
+        assertThat(assertMysql(legacySchema, migrationHistoryQuery)).isEqualTo("1");
         assertThat(assertMysql(legacySchema, nullableColumnsQuery)).isEqualTo("0");
         assertThat(assertMysql(legacySchema, "SELECT title, content, level FROM notifications;"))
                 .isEqualTo("보정된 제목\t기존 본문\tWARNING");
     }
 
-    private ConfigurableApplicationContext startApplication() {
+    private ConfigurableApplicationContext startApplication(String... overrides) {
+        var arguments = new ArrayList<>(List.of("--spring.profiles.active=mysql-integration", "--" + DATASOURCE_URL,
+                "--" + DATASOURCE_USERNAME, "--" + DATASOURCE_PASSWORD, "--" + DATASOURCE_DRIVER,
+                "--" + FLYWAY_ENABLED, "--" + HIBERNATE_VALIDATE));
+        arguments.addAll(List.of(overrides));
         return new SpringApplicationBuilder(RealtimeServiceApplication.class)
                 .web(WebApplicationType.NONE)
-                .run("--spring.profiles.active=mysql-integration", "--" + DATASOURCE_URL,
-                        "--" + DATASOURCE_USERNAME, "--" + DATASOURCE_PASSWORD, "--" + DATASOURCE_DRIVER,
-                        "--" + FLYWAY_ENABLED, "--" + HIBERNATE_VALIDATE);
+                .run(arguments.toArray(String[]::new));
     }
 
     private String legacyRows(UUID id) {
