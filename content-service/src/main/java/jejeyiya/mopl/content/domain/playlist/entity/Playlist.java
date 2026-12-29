@@ -52,4 +52,8 @@ public class Playlist extends UpdatedAtEntity {
 
         return value;
     }
+
+    public boolean isOwnedBy(UUID userId) {
+        return ownerId.equals(userId);
+    }
 }

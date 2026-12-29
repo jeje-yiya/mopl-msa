@@ -12,6 +12,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.util.Map;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -91,6 +92,33 @@ public class PlaylistTest {
                 () -> assertEquals(title, playlist.getTitle()),
                 () -> assertEquals(description, playlist.getDescription())
         );
+    }
+
+    @Test
+    @DisplayName("요청자의 아이디가 플레이리스트 소유자의 아이디와 일치하면 true를 반환한다.")
+    void 플레이리스트_소유자_일치_검증() {
+        // given
+        Playlist playlist = Playlist.create(ownerId, "제목", "설명");
+
+        // when
+        boolean owner = playlist.isOwnedBy(UUID.fromString(ownerId.toString()));
+
+        // then
+        assertThat(owner).isTrue();
+    }
+
+    @Test
+    @DisplayName("요청자의 아이디가 플레이리스트 소유자의 아이디와 일치하지 않으면 false를 반환한다.")
+    void 플레이리스트_소유자_불일치_검증() {
+        // given
+        Playlist playlist = Playlist.create(ownerId, "제목", "설명");
+        UUID anotherUserId = UUID.randomUUID();
+
+        // when
+        boolean owner = playlist.isOwnedBy(anotherUserId);
+
+        // then
+        assertThat(owner).isFalse();
     }
 
     private void assertInvalid(String title, String description, Map<String, String> details) {
