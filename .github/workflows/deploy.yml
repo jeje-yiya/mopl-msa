@@ -14,6 +14,21 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:9.7.4.1
+        env:
+          MYSQL_ROOT_PASSWORD: ci-mysql-root
+          MYSQL_DATABASE: mopl_realtime
+          MYSQL_USER: mopl_realtime
+          MYSQL_PASSWORD: ci-mysql-realtime
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd "mysqladmin ping --protocol=TCP --host=127.0.0.1 --silent"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
@@ -26,6 +41,14 @@ jobs:
 
       - name: Build and test
         run: ./gradlew build
+
+      - name: Test realtime migrations on MySQL
+        env:
+          MOPL_MYSQL_TEST_URL: jdbc:mysql://127.0.0.1:${{ job.services.mysql.ports[3306] }}/mopl_realtime
+          MOPL_MYSQL_TEST_PASSWORD: ci-mysql-realtime
+          MOPL_MYSQL_TEST_ROOT_PASSWORD: ci-mysql-root
+          MOPL_MYSQL_TEST_CONTAINER: ${{ job.services.mysql.id }}
+        run: ./gradlew :realtime-service:mysqlIntegrationTest
 
       - name: Summarize line coverage
         shell: python
