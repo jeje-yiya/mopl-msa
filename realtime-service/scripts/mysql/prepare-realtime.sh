@@ -15,6 +15,8 @@ case "$mode" in
       '--recover-root stops local MySQL, resets the root password for localhost and % (if present), and prepares the database.' \
       '--copy-data copies the legacy realtime rows after Flyway creates the destination tables.' \
       'Copying requires a different source schema and stops if rows with the same ID contain different values.' \
+      'Copying keeps existing destination follows for matching pairs.' \
+      'For a new follow pair, copying prefers the earliest timestamped row and uses the lowest ID for ties or missing timestamps.' \
       'Stop writes to the original and destination tables before copying.'
     exit 0
     ;;
