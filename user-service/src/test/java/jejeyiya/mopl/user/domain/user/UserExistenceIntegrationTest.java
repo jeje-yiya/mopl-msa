@@ -25,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 사용자 존재 확인의 인증과 DB 조회 결과를 검증합니다.
  */
-@SpringBootTest
+@SpringBootTest(properties = "MOPL_JWT_SECRET=MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=")
 @AutoConfigureMockMvc
 @Transactional
 class UserExistenceIntegrationTest {
