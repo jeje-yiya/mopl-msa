@@ -1,13 +1,13 @@
 package jejeyiya.mopl.user.global.config;
 
+import jejeyiya.mopl.user.domain.auth.security.ActiveLoginStore;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
-import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.oauth2.jwt.JwtEncoder;
-import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
-import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
+import org.springframework.security.oauth2.jwt.*;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 
@@ -32,10 +32,26 @@ public class JwtConfig {
     }
 
     @Bean
-    public JwtDecoder jwtDecoder(SecretKey jwtSecretKey) {
-        return NimbusJwtDecoder.withSecretKey(jwtSecretKey)
+    public JwtDecoder jwtDecoder(SecretKey jwtSecretKey, ActiveLoginStore activeLoginStore) {
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(jwtSecretKey)
                 .macAlgorithm(MacAlgorithm.HS256)
                 .build();
+
+        var defaultValidator = JwtValidators.createDefault();
+        var inactiveLogin = new OAuth2Error("invalid_token", "Login is no longer active", null);
+
+        decoder.setJwtValidator(jwt -> {
+            var result = defaultValidator.validate(jwt);
+            if (result.hasErrors()) {
+                return result;
+            }
+
+            return activeLoginStore.isActive(jwt.getSubject(), jwt.getClaimAsString("sid"))
+                    ? OAuth2TokenValidatorResult.success()
+                    : OAuth2TokenValidatorResult.failure(inactiveLogin);
+        });
+
+        return decoder;
     }
 
     @Bean

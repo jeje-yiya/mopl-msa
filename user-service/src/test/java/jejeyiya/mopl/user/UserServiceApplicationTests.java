@@ -35,8 +35,7 @@ class UserServiceApplicationTests {
 
     @Test
     void 로그인에서_발급한_JWT로_보호된_API에_접근한다(WebApplicationContext context) throws Exception {
-        Filter security = context.getBean("springSecurityFilterChain", Filter.class);
-        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(security).build();
+        MockMvc mvc = createMockMvc(context);
 
         mvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isUnauthorized())
@@ -44,36 +43,23 @@ class UserServiceApplicationTests {
         mvc.perform(get("/v3/api-docs").header(HttpHeaders.AUTHORIZATION, "Bearer invalid-token"))
                 .andExpect(status().isUnauthorized());
 
-        mvc.perform(post("/api/users")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"name":"Test User","email":"bearer@example.com","password":"example-password"}
-                                """))
-                .andExpect(status().isCreated());
+        String email = "bearer@example.com";
+        createUser(mvc, email);
+        Cookie csrf = getCsrfCookie(mvc);
 
-        Cookie csrf = mvc.perform(get("/api/auth/csrf-token"))
-                .andExpect(status().isNoContent())
-                .andReturn().getResponse().getCookie("XSRF-TOKEN");
-        assertThat(csrf).isNotNull();
-
-        mvc.perform(loginRequest(csrf).param("username", "bearer@example.com"))
+        mvc.perform(loginRequest(csrf).param("username", email))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.exceptionName").value("INVALID_INPUT_VALUE"));
         mvc.perform(loginRequest(csrf).param("password", "example-password"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.exceptionName").value("INVALID_INPUT_VALUE"));
         mvc.perform(loginRequest(csrf)
-                        .param("username", "bearer@example.com")
+                        .param("username", email)
                         .param("password", "wrong-password"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.exceptionName").value("AUTHENTICATION_FAILED"));
 
-        String loginResponse = mvc.perform(loginRequest(csrf)
-                        .param("username", "bearer@example.com")
-                        .param("password", "example-password"))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        JwtDto login = context.getBean(JsonMapper.class).readValue(loginResponse, JwtDto.class);
+        JwtDto login = signIn(mvc, context.getBean(JsonMapper.class), csrf, email);
 
         mvc.perform(get("/v3/api-docs").header(HttpHeaders.AUTHORIZATION, "Bearer " + login.accessToken()))
                 .andExpect(status().isOk());
@@ -83,6 +69,58 @@ class UserServiceApplicationTests {
         assertThat(converter.convert(decoder.decode(login.accessToken())).getAuthorities())
                 .extracting(GrantedAuthority::getAuthority)
                 .contains("ROLE_USER");
+    }
+
+    @Test
+    void 같은_계정으로_다시_로그인하면_이전_토큰이_거절된다(WebApplicationContext context) throws Exception {
+        MockMvc mvc = createMockMvc(context);
+        JsonMapper jsonMapper = context.getBean(JsonMapper.class);
+        String email = "relogin@example.com";
+        createUser(mvc, email);
+
+        JwtDto firstLogin = signIn(mvc, jsonMapper, getCsrfCookie(mvc), email);
+        mvc.perform(get("/v3/api-docs")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + firstLogin.accessToken()))
+                .andExpect(status().isOk());
+
+        JwtDto secondLogin = signIn(mvc, jsonMapper, getCsrfCookie(mvc), email);
+        mvc.perform(get("/v3/api-docs")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + secondLogin.accessToken()))
+                .andExpect(status().isOk());
+        mvc.perform(get("/v3/api-docs")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + firstLogin.accessToken()))
+                .andExpect(status().isUnauthorized());
+    }
+
+    private MockMvc createMockMvc(WebApplicationContext context) {
+        Filter security = context.getBean("springSecurityFilterChain", Filter.class);
+        return MockMvcBuilders.webAppContextSetup(context).addFilters(security).build();
+    }
+
+    private void createUser(MockMvc mvc, String email) throws Exception {
+        mvc.perform(post("/api/users")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Test User","email":"%s","password":"example-password"}
+                                """.formatted(email)))
+                .andExpect(status().isCreated());
+    }
+
+    private Cookie getCsrfCookie(MockMvc mvc) throws Exception {
+        Cookie csrf = mvc.perform(get("/api/auth/csrf-token"))
+                .andExpect(status().isNoContent())
+                .andReturn().getResponse().getCookie("XSRF-TOKEN");
+        assertThat(csrf).isNotNull();
+        return csrf;
+    }
+
+    private JwtDto signIn(MockMvc mvc, JsonMapper jsonMapper, Cookie csrf, String email) throws Exception {
+        String loginResponse = mvc.perform(loginRequest(csrf)
+                        .param("username", email)
+                        .param("password", "example-password"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return jsonMapper.readValue(loginResponse, JwtDto.class);
     }
 
     private MockHttpServletRequestBuilder loginRequest(Cookie csrf) {
