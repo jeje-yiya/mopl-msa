@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -39,5 +40,13 @@ public class UserServiceImpl implements UserService {
         User savedUser = userRepository.save(user);
 
         return UserDto.from(savedUser);
+    }
+
+    /**
+     * 사용자 정보를 불러오지 않고 기본 키의 존재 여부를 조회합니다.
+     */
+    @Override
+    public boolean exists(UUID userId) {
+        return userRepository.existsById(userId);
     }
 }

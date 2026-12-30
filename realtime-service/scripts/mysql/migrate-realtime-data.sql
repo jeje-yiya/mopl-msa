@@ -44,9 +44,19 @@ SET conflicting_rows = (SELECT COUNT(*) FROM realtime_copy_conflicts);
 
 INSERT INTO mopl_realtime.follows (id, created_at, follower_id, followee_id)
 SELECT legacy.id, legacy.created_at, legacy.follower_id, legacy.followee_id
-FROM follows AS legacy
-LEFT JOIN mopl_realtime.follows AS destination ON destination.id = legacy.id
-WHERE destination.id IS NULL;
+FROM (
+    SELECT id, created_at, follower_id, followee_id,
+           ROW_NUMBER() OVER (
+               PARTITION BY follower_id, followee_id
+               ORDER BY created_at IS NULL, created_at, id
+           ) AS pair_rank
+    FROM follows
+) AS legacy
+WHERE legacy.pair_rank = 1
+  AND NOT EXISTS (
+      SELECT 1 FROM mopl_realtime.follows AS destination
+      WHERE destination.follower_id = legacy.follower_id AND destination.followee_id = legacy.followee_id
+  );
 
 SET @copied_follows = ROW_COUNT();
 
