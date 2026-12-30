@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
@@ -37,11 +38,11 @@ public class JwtConfig {
                 .macAlgorithm(MacAlgorithm.HS256)
                 .build();
 
-        var defaultValidator = JwtValidators.createDefault();
-        var inactiveLogin = new OAuth2Error("invalid_token", "Login is no longer active", null);
+        OAuth2TokenValidator<Jwt> defaultValidator = JwtValidators.createDefault();
+        OAuth2Error inactiveLogin = new OAuth2Error("invalid_token", "Login is no longer active", null);
 
         decoder.setJwtValidator(jwt -> {
-            var result = defaultValidator.validate(jwt);
+            OAuth2TokenValidatorResult result = defaultValidator.validate(jwt);
             if (result.hasErrors()) {
                 return result;
             }
