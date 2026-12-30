@@ -2,6 +2,8 @@ package jejeyiya.mopl.realtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
 
 import jakarta.persistence.EntityManagerFactory;
 import java.io.IOException;
@@ -14,8 +16,12 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import jejeyiya.mopl.realtime.domain.follow.entity.Follow;
+import jejeyiya.mopl.realtime.domain.follow.exception.FollowRegistrationException;
+import jejeyiya.mopl.realtime.domain.follow.repository.FollowRepository;
+import jejeyiya.mopl.realtime.domain.follow.service.FollowService;
 import jejeyiya.mopl.realtime.domain.notification.entity.Level;
 import jejeyiya.mopl.realtime.domain.notification.entity.Notification;
+import jejeyiya.mopl.realtime.global.client.UserServiceClient;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.WebApplicationType;
@@ -86,8 +92,8 @@ class RealtimeMySqlIntegrationTest {
                     });
             assertThat(restarted.getBean(JdbcTemplate.class).queryForObject("""
                     SELECT COUNT(*) FROM flyway_schema_history
-                    WHERE version IN ('202612111730', '202612221500', '202612281200') AND success = TRUE
-                    """, Integer.class)).isEqualTo(3);
+                    WHERE version IN ('202612111730', '202612221500', '202612281200', '202612291200') AND success = TRUE
+                    """, Integer.class)).isEqualTo(4);
         }
     }
 
@@ -128,6 +134,47 @@ class RealtimeMySqlIntegrationTest {
             assertMysql(DESTINATION_SCHEMA, "DROP TRIGGER reject_notification;");
         }
         assertThat(assertMysql(legacySchema, copy)).endsWith("1\t1");
+    }
+
+    @Test
+    void 팔로우_쌍이_중복되면_대상_DB의_관계를_보존하고_나머지를_이관한다() throws Exception {
+        // given
+        var legacySchema = "realtime_legacy_" + UUID.randomUUID().toString().replace("-", "");
+        var migration = new ClassPathResource(INITIAL_MIGRATION).getContentAsString(StandardCharsets.UTF_8);
+        var copy = Files.readString(Path.of("scripts/mysql/migrate-realtime-data.sql"));
+        var existingId = UUID.randomUUID();
+        var earliestId = UUID.randomUUID();
+        var notificationId = UUID.randomUUID();
+        var followerId = UUID.randomUUID();
+        var existingFolloweeId = UUID.randomUUID();
+        var newFolloweeId = UUID.randomUUID();
+        assertMysql(DESTINATION_SCHEMA, "CREATE DATABASE " + legacySchema);
+        assertMysql(legacySchema, migration);
+        assertMysql(DESTINATION_SCHEMA, """
+                INSERT INTO follows (id, follower_id, followee_id)
+                VALUES (UUID_TO_BIN('%s'), UUID_TO_BIN('%s'), UUID_TO_BIN('%s'));
+                """.formatted(existingId, followerId, existingFolloweeId));
+        assertMysql(legacySchema, """
+                INSERT INTO follows (id, created_at, follower_id, followee_id)
+                VALUES (UUID_TO_BIN(UUID()), '2026-12-01', UUID_TO_BIN('%1$s'), UUID_TO_BIN('%2$s')),
+                       (UUID_TO_BIN(UUID()), '2026-12-02', UUID_TO_BIN('%1$s'), UUID_TO_BIN('%3$s')),
+                       (UUID_TO_BIN('%4$s'), '2026-12-01', UUID_TO_BIN('%1$s'), UUID_TO_BIN('%3$s'));
+                INSERT INTO notifications (id, receiver_id, title, content, level)
+                VALUES (UUID_TO_BIN('%5$s'), UUID_TO_BIN('%3$s'), '알림', '본문', 'INFO');
+                """.formatted(followerId, existingFolloweeId, newFolloweeId, earliestId, notificationId));
+
+        // when
+        var result = assertMysql(legacySchema, copy);
+
+        // then
+        assertThat(result).endsWith("1\t1");
+        assertThat(assertMysql(DESTINATION_SCHEMA, """
+                SELECT BIN_TO_UUID(id) FROM follows WHERE follower_id = UUID_TO_BIN('%s');
+                """.formatted(followerId)).lines()).containsExactlyInAnyOrder(existingId.toString(), earliestId.toString());
+        assertThat(assertMysql(DESTINATION_SCHEMA, """
+                SELECT COUNT(*) FROM notifications WHERE id = UUID_TO_BIN('%s');
+                """.formatted(notificationId))).isEqualTo("1");
+        assertThat(assertMysql(legacySchema, copy)).endsWith("0\t0");
     }
 
     @Test
@@ -249,6 +296,42 @@ class RealtimeMySqlIntegrationTest {
         try (var output = process.getInputStream()) {
             return new MysqlResult(process.exitValue(), new String(output.readAllBytes(), StandardCharsets.UTF_8).strip());
         }
+    }
+
+    @Test
+    void 기존_팔로우_중복을_정리한_뒤_재시작하면_새로운_중복_등록을_거절한다() throws Exception {
+        // given
+        var legacySchema = "realtimefollow" + UUID.randomUUID().toString().replace("-", "");
+        var catalog = "--spring.datasource.hikari.catalog=" + legacySchema;
+        var followerId = UUID.randomUUID();
+        var followeeId = UUID.randomUUID();
+        var duplicateId = UUID.randomUUID();
+        var accessToken = "test-access-token";
+        var userServiceClient = mock(UserServiceClient.class);
+        given(userServiceClient.exists(followeeId, accessToken)).willReturn(true);
+        assertMysql(DESTINATION_SCHEMA, "CREATE DATABASE " + legacySchema);
+        assertMysql(DESTINATION_SCHEMA, "GRANT ALL ON `" + legacySchema + "`.* TO 'mopl_realtime'@'%';");
+        try (var previous = startApplication(catalog, "--spring.flyway.target=202612281200")) {
+            assertThat(previous.isActive()).isTrue();
+        }
+        assertMysql(legacySchema, """
+                INSERT INTO follows (id, follower_id, followee_id)
+                VALUES (UUID_TO_BIN(UUID()), UUID_TO_BIN('%1$s'), UUID_TO_BIN('%2$s')),
+                       (UUID_TO_BIN('%3$s'), UUID_TO_BIN('%1$s'), UUID_TO_BIN('%2$s'));
+                """.formatted(followerId, followeeId, duplicateId));
+
+        // when and then
+        assertThatThrownBy(() -> startApplication(catalog).close())
+                .hasRootCauseMessage("follows 테이블의 중복 팔로우 관계를 정리한 뒤 서비스를 다시 시작하세요.");
+        assertThat(assertMysql(legacySchema, "SELECT COUNT(*) FROM follows;")).isEqualTo("2");
+        assertMysql(legacySchema, "DELETE FROM follows WHERE id = UUID_TO_BIN('%s');".formatted(duplicateId));
+        try (var restarted = startApplication(catalog)) {
+            var followService = new FollowService(restarted.getBean(FollowRepository.class), userServiceClient);
+            assertThatThrownBy(() -> followService.register(followerId, followeeId, accessToken))
+                    .isInstanceOfSatisfying(FollowRegistrationException.class,
+                            exception -> assertThat(exception.getCode()).isEqualTo("DUPLICATE_FOLLOW"));
+        }
+        assertThat(assertMysql(legacySchema, "SELECT COUNT(*) FROM follows;")).isEqualTo("1");
     }
 
     private record MysqlResult(int exitCode, String output) {}
