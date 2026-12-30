@@ -6,13 +6,13 @@
 
 ## 로컬 실행
 
-JDK 17, Gradle Wrapper와 Docker Compose를 사용합니다. 세 Spring Boot 서비스를 호스트에서 실행하고 팀 공통 버전인 MySQL 9.7.4.1을 Compose로 실행합니다. 배포 이미지는 배포 구성이 준비되면 사용합니다.
+JDK 17, Gradle Wrapper와 Docker Compose를 사용합니다. 세 Spring Boot 서비스는 호스트에서 실행하고, MySQL 9.7.4.1과 Redis 7.4는 Compose로 실행합니다. 배포 이미지는 배포 구성이 준비되면 사용합니다.
 
-1. `cp -n .env.example .env`로 개인 로컬 설정을 준비하고 `MOPL_DB_PASSWORD`를 설정합니다. Compose와 Java가 같은 값으로 읽도록 따옴표 없는 임의의 16진수 문자열을 사용할 수 있습니다.
-2. `docker compose config --quiet`로 구성을 확인한 뒤 `docker compose up -d --wait --wait-timeout 300 mysql`로 MySQL이 healthy 상태가 될 때까지 기다립니다.
+1. `cp -n .env.example .env`로 개인 로컬 설정을 준비하고 `MOPL_DB_PASSWORD`를 설정합니다. Compose와 Java가 같은 값으로 읽도록 따옴표 없는 임의의 16진수 문자열을 사용할 수 있습니다. 사용자 서비스를 실행할 때는 `openssl rand -base64 32`로 생성한 한 줄을 `.env`의 `MOPL_JWT_SECRET`에 넣습니다. 기존 `.env`를 사용하는 경우에도 이 항목을 추가합니다.
+2. `docker compose config --quiet`로 구성을 확인한 뒤 `docker compose up -d --wait --wait-timeout 300 mysql redis`로 MySQL과 Redis가 준비될 때까지 기다립니다. 사용자 서비스는 로그인 상태를 저장하기 위해 `127.0.0.1:6379`의 Redis에 연결합니다.
 3. 실시간 서비스를 처음 실행할 때는 `.env`에 `REALTIME_DB_PASSWORD`를 설정하고 `bash realtime-service/scripts/mysql/prepare-realtime.sh`를 실행합니다. 스크립트가 묻는 실시간 DB 비밀번호에는 같은 값을, root 비밀번호에는 MySQL 볼륨 초기화 시 생성된 값을 입력합니다. 아래 표에서 작업할 서비스를 선택해 저장소 루트에서 실행합니다. IntelliJ의 각 실행 구성도 작업 디렉터리를 저장소 루트로 지정합니다.
 4. 해당 포트의 `/actuator/health`에서 상태를 확인합니다. 예를 들어 콘텐츠 서비스의 기본 주소는 `http://127.0.0.1:8082/actuator/health`입니다.
-5. 앱을 종료한 뒤 `docker compose down`으로 MySQL을 종료합니다. `mysql-9-data` 볼륨의 DB 데이터는 남으며, 다시 시작할 때 재사용됩니다. 데이터를 완전히 지우는 `docker compose down -v`는 필요한 경우에만 실행하세요.
+5. 앱을 종료한 뒤 `docker compose down`으로 MySQL과 Redis를 종료합니다. `mysql-9-data` 볼륨의 DB 데이터는 남으며, 다시 시작할 때 재사용됩니다. 데이터를 완전히 지우는 `docker compose down -v`는 필요한 경우에만 실행하세요.
 
 | 서비스 | 기본 포트 | 실행 명령 |
 | --- | ---: | --- |
