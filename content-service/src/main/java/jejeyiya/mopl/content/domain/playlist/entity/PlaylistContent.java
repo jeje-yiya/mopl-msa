@@ -15,12 +15,14 @@ import java.util.UUID;
 @Table(
         name = "playlist_contents",
         uniqueConstraints = @UniqueConstraint(
-                name = "uk_playlist_contents_playlist_content",
+                name = PlaylistContent.UNIQUE_CONSTRAINT,
                 columnNames = {"playlist_id", "content_id"}
         ),
         indexes = @Index(name = "idx_playlist_contents_content", columnList = "content_id")
 )
 public class PlaylistContent extends CreatedAtEntity {
+
+    public static final String UNIQUE_CONSTRAINT = "uk_playlist_contents_playlist_content";
 
     // 플레이리스트 소유권 확인을 위해 플레이리스트를 연관관계로 참조한다.
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
